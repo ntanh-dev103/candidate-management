@@ -20,6 +20,8 @@ use App\Http\Controllers\CandidateExportController;
 use App\Jobs\ExportCandidatesJob;
 use App\Jobs\GenerateCandidateAvatarJob;
 use App\Imports\CandidateImport;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 
 class CandidateController extends Controller
@@ -147,16 +149,31 @@ class CandidateController extends Controller
     /**
      * Display the specified resource.
      */
-    public function show(Candidate $candidate)
-    {
-        $candidate->load([
-            'experiences',
-            'educations',
-            'skills',
-        ]);
+public function show(Candidate $candidate)
+{
+    $candidate = Cache::remember(
 
-        return view('candidates.show', compact('candidate'));
-    }
+        'candidate_' . $candidate->id,
+
+        now()->addMinutes(30),
+
+        function () use ($candidate) {
+
+            return Candidate::with([
+                'skills',
+                'educations',
+                'experiences'
+            ])->findOrFail($candidate->id);
+
+        }
+
+    );
+
+    return view(
+        'candidates.show',
+        compact('candidate')
+    );
+}
 
     /**
      * Show the form for editing the specified resource.
@@ -180,25 +197,28 @@ class CandidateController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(
-        UpdateCandidateRequest $request,
-        Candidate $candidate
-    ) {
+  public function update(
+    UpdateCandidateRequest $request,
+    Candidate $candidate
+) {
+    DB::transaction(function () use ($request, $candidate) {
+
         $data = $request->validated();
 
-        // ==========================
-        // LẤY DỮ LIỆU SKILLS
-        // Có thể chứa ID cũ hoặc tên skill mới
-        // ==========================
+        /*
+        ==========================
+        LẤY DANH SÁCH SKILL
+        ==========================
+        */
         $skillValues = $data['skill_ids'] ?? [];
-
         unset($data['skill_ids']);
 
-        // ==========================
-        // UPDATE AVATAR
-        // ==========================
+        /*
+        ==========================
+        UPDATE AVATAR
+        ==========================
+        */
         $avatarBase64 = $data['avatar_base64'] ?? null;
-
         unset($data['avatar_base64']);
 
         if ($avatarBase64) {
@@ -208,13 +228,16 @@ class CandidateController extends Controller
                     ->delete($candidate->avatar_url);
             }
 
-            $data['avatar_url'] =
-                $this->storeAvatarFromBase64($avatarBase64);
+            $data['avatar_url'] = $this->storeAvatarFromBase64(
+                $avatarBase64
+            );
         }
 
-        // ==========================
-        // UPDATE CV
-        // ==========================
+        /*
+        ==========================
+        UPDATE CV
+        ==========================
+        */
         if (array_key_exists('cv_url', $data)) {
 
             $newCvPath = $data['cv_url'] ?: null;
@@ -230,50 +253,67 @@ class CandidateController extends Controller
             $data['cv_url'] = $newCvPath;
         }
 
-        // ==========================
-        // UPDATE CANDIDATE
-        // ==========================
+        /*
+        ==========================
+        UPDATE CANDIDATE
+        ==========================
+        */
+
         $candidate->update($data);
 
-        // ==========================
-        // XỬ LÝ SKILL CŨ + SKILL MỚI
-        // ==========================
+        /*
+        ==========================
+        TEST TRANSACTION
+        (Chỉ dùng khi test)
+        ==========================
+        */
+
+        // throw_if(
+        //     true,
+        //     \Exception::class,
+        //     'Transaction Test'
+        // );
+
+        /*
+        ==========================
+        XỬ LÝ SKILL
+        ==========================
+        */
+
         $skillIds = [];
 
         foreach ($skillValues as $value) {
 
-            // Skill đã tồn tại → value là ID
             if (is_numeric($value)) {
+
                 $skillIds[] = (int) $value;
+
                 continue;
             }
 
-            // Skill mới → tạo trong bảng skills
             $skill = Skill::firstOrCreate([
                 'name' => trim($value),
             ]);
 
-            // Lấy ID của skill vừa tạo/tìm thấy
             $skillIds[] = $skill->id;
         }
 
-        // ==========================
-        // UPDATE BẢNG TRUNG GIAN
-        // candidate_skill
-        // ==========================
+        /*
+        ==========================
+        UPDATE BẢNG candidate_skill
+        ==========================
+        */
+
         $candidate->skills()->sync($skillIds);
+    });
 
-        // ==========================
-        // REDIRECT
-        // ==========================
-        return redirect()
-            ->route('candidates.index')
-            ->with(
-                'success',
-                'Candidate updated successfully.'
-            );
-    }
-
+    return redirect()
+        ->route('candidates.index')
+        ->with(
+            'success',
+            'Candidate updated successfully.'
+        );
+}
     /**
      * Remove the specified resource from storage.
      */
