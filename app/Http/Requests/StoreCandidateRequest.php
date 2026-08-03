@@ -75,7 +75,7 @@ class StoreCandidateRequest extends FormRequest
             'current_job_title' => 'nullable|string|max:255',
 
             'skill_ids' => ['nullable', 'array'],
-            'skill_ids.*' => ['integer', 'exists:skills,id'],
+            'skill_ids.*' => ['nullable', 'string', 'max:255'],
 
             'languages' => 'nullable|string|max:255',
 

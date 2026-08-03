@@ -2,8 +2,9 @@
 
 namespace Database\Factories;
 
+use App\Models\Candidate;
+use App\Models\Skill;
 use Illuminate\Database\Eloquent\Factories\Factory;
-use Illuminate\Database\Eloquent\Model;
 
 /**
  * @extends \Illuminate\Database\Eloquent\Factories\Factory<\App\Models\Candidate>
@@ -16,6 +17,40 @@ class CandidateFactory extends Factory
      * @var string
      */
     protected $model = 'App\\Models\\Candidate';
+
+    public function configure(): static
+    {
+        return $this->afterCreating(function (Candidate $candidate): void {
+            $skillNames = [
+                'Java',
+                'Laravel',
+                'MySQL',
+                'React',
+                'Docker',
+                'Spring Boot',
+                'Git',
+                'PHP',
+            ];
+
+            $selectedSkills = collect($skillNames)
+                ->shuffle()
+                ->take(fake()->numberBetween(2, 4))
+                ->values();
+
+            $skillIds = $selectedSkills->map(function (string $skillName): int {
+                return Skill::query()
+                    ->firstOrCreate([
+                        'name' => $skillName,
+                    ], [
+                        'description' => null,
+                    ])
+                    ->id;
+            });
+
+            $candidate->skills()->syncWithoutDetaching($skillIds->all());
+        });
+    }
+
     /**
      * Define the model's default state.
      *
@@ -98,17 +133,8 @@ class CandidateFactory extends Factory
 
             'is_profile_complete' => fake()->boolean(),
             'rating' => fake()->numberBetween(1, 5),
-            'skills' => fake()->randomElement([
 
-                'Java,Laravel,MySQL',
-
-                'Java,Spring Boot,Docker',
-
-                'PHP,Laravel,Git',
-
-                'React,Laravel,MySQL',
-
-            ]),
+            'profile_reminded_at' => null,
 
             'languages' => fake()->randomElement([
 

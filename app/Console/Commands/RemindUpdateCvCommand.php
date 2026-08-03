@@ -21,16 +21,27 @@ class RemindUpdateCvCommand extends Command
         // Đếm số email gửi thành công
         $count = 0;
 
-        // Lấy Candidate chưa có CV
+        // Chỉ nhắc những candidate đã hoạt động nhưng chưa có CV
         $candidates = Candidate::query()
-            ->whereNull('cv_url')
+            ->eligibleForCvReminder()
             ->get();
 
-        // Không có Candidate phù hợp
         if ($candidates->isEmpty()) {
 
             $this->warn(
-                'No candidates without CV found.'
+                'No active candidates without CV found.'
+            );
+
+            $this->newLine();
+
+            $this->info('--------------------------------');
+
+            $this->info(
+                'Total emails sent: 0'
+            );
+
+            $this->info(
+                'Command completed successfully.'
             );
 
             return Command::SUCCESS;
