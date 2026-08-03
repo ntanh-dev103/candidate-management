@@ -61,6 +61,12 @@ Nếu muốn reset toàn bộ dữ liệu và tạo lại từ đầu:
 php artisan migrate:fresh --seed
 ```
 
+Nếu dùng các job như export, avatar mặc định hoặc mail nhắc CV, hãy chạy queue worker:
+
+```bash
+php artisan queue:work
+```
+
 ## Chạy ứng dụng
 
 ```bash
@@ -82,6 +88,18 @@ http://127.0.0.1:8000/candidates
 - Xem chi tiết một ứng viên.
 - Cập nhật thông tin ứng viên.
 - Xóa ứng viên có xác nhận trước khi xóa.
+
+## Queue
+
+- Queue mặc định dùng `database`.
+- Các job như export ứng viên, tạo avatar mặc định và gửi mail nhắc CV chạy qua queue.
+- Khi test luồng bất đồng bộ trên local, cần đảm bảo đã chạy `php artisan queue:work`.
+
+## Reminder Mail Commands
+
+- `php artisan candidates:remind-update-cv` gửi mail cho ứng viên chưa có CV nhưng đã active.
+- `php artisan candidates:send-reminders --inactive-days=30` gửi mail nhắc CV và mail nhắc ứng viên lâu không hoạt động.
+- `php artisan candidates:remind-incomplete-profile` tự động chạy mỗi 2 phút để nhắc ứng viên active nhưng còn thiếu CV hoặc avatar.
 
 ## Seeder
 

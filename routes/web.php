@@ -79,6 +79,11 @@ Route::prefix('candidates')
             '/export',
             [CandidateController::class, 'export']
         )->name('export');
+
+        Route::post(
+            '/export',
+            [CandidateController::class, 'exportStore']
+        )->name('export.store');
     });
 
 

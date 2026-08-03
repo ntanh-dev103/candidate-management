@@ -93,7 +93,7 @@ class CandidateController extends Controller
         $data = $request->validated();
 
         // Relationship
-        $skillIds = $data['skill_ids'] ?? [];
+        $skillValues = $data['skill_ids'] ?? [];
         unset($data['skill_ids']);
 
         // Avatar
@@ -109,11 +109,16 @@ class CandidateController extends Controller
             $data['cv_url'] = null;
         }
 
-        // Tạo Candidate
-        $candidate = Candidate::create($data);
+        $candidate = DB::transaction(function () use ($data, $skillValues) {
 
-        // Lưu quan hệ Skill
-        $candidate->skills()->sync($skillIds);
+            // Tạo Candidate
+            $candidate = Candidate::create($data);
+
+            // Lưu quan hệ Skill
+            $candidate->skills()->sync($this->resolveSkillIds($skillValues));
+
+            return $candidate;
+        });
 
         // Nếu không upload avatar thì sinh avatar mặc định
         if (empty($candidate->avatar_url)) {
@@ -149,31 +154,25 @@ class CandidateController extends Controller
     /**
      * Display the specified resource.
      */
-public function show(Candidate $candidate)
-{
-    $candidate = Cache::remember(
+    public function show(Candidate $candidate)
+    {
+        $candidate = Cache::remember(
+            'candidate_' . $candidate->id,
+            now()->addMinutes(30),
+            function () use ($candidate) {
+                return Candidate::with([
+                    'skills',
+                    'educations',
+                    'experiences',
+                ])->findOrFail($candidate->id);
+            }
+        );
 
-        'candidate_' . $candidate->id,
-
-        now()->addMinutes(30),
-
-        function () use ($candidate) {
-
-            return Candidate::with([
-                'skills',
-                'educations',
-                'experiences'
-            ])->findOrFail($candidate->id);
-
-        }
-
-    );
-
-    return view(
-        'candidates.show',
-        compact('candidate')
-    );
-}
+        return view(
+            'candidates.show',
+            compact('candidate')
+        );
+    }
 
     /**
      * Show the form for editing the specified resource.
@@ -280,23 +279,7 @@ public function show(Candidate $candidate)
         ==========================
         */
 
-        $skillIds = [];
-
-        foreach ($skillValues as $value) {
-
-            if (is_numeric($value)) {
-
-                $skillIds[] = (int) $value;
-
-                continue;
-            }
-
-            $skill = Skill::firstOrCreate([
-                'name' => trim($value),
-            ]);
-
-            $skillIds[] = $skill->id;
-        }
+        $skillIds = $this->resolveSkillIds($skillValues);
 
         /*
         ==========================
@@ -354,16 +337,130 @@ public function show(Candidate $candidate)
         return $path;
     }
 
-    public function export()
+    /**
+     * Convert selected skill values into skill IDs.
+     *
+     * Tom Select can submit either numeric IDs or free-text values.
+     */
+    private function resolveSkillIds(array $skillValues): array
     {
-        ExportCandidatesJob::dispatch();
+        $skillIds = [];
+
+        foreach ($skillValues as $value) {
+
+            if (is_numeric($value)) {
+                $skillIds[] = (int) $value;
+
+                continue;
+            }
+
+            $skillName = trim((string) $value);
+
+            if ($skillName === '') {
+                continue;
+            }
+
+            $skill = Skill::firstOrCreate([
+                'name' => $skillName,
+            ]);
+
+            $skillIds[] = $skill->id;
+        }
+
+        return $skillIds;
+    }
+
+    public function export(Request $request)
+    {
+        $filters = [
+            'country' => $request->query('country'),
+            'experience' => $request->query('experience'),
+            'skill_ids' => (array) $request->query('skill_ids', []),
+            'languages' => $request->query('languages'),
+            'status' => $request->query('status'),
+        ];
+
+        $exportFilePath = 'exports/candidates.xlsx';
+        $disk = Storage::disk('public');
+
+        return view('candidates.export', [
+            'skills' => Skill::orderBy('name')->get(),
+            'filters' => $filters,
+            'candidates' => $this->buildExportQuery($filters)
+                ->with('skills')
+                ->latest()
+                ->paginate(10)
+                ->appends($request->query()),
+            'exportFileExists' => $disk->exists($exportFilePath),
+            'exportFileUrl' => $disk->exists($exportFilePath)
+                ? asset('storage/' . $exportFilePath)
+                : null,
+            'exportFileUpdatedAt' => $disk->exists($exportFilePath)
+                ? $disk->lastModified($exportFilePath)
+                : null,
+            'exportQueued' => (bool) $request->session()->get('export_queued'),
+        ]);
+    }
+
+    public function exportStore(Request $request)
+    {
+        $validated = $request->validate([
+            'country' => ['nullable', 'in:VN,JP,KR,TW,DE'],
+            'experience' => ['nullable', 'integer', 'min:0', 'max:50'],
+            'skill_ids' => ['nullable', 'array'],
+            'skill_ids.*' => ['integer', 'exists:skills,id'],
+            'languages' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:Applied,Interview,Hired,Rejected'],
+        ]);
+
+        $filters = [
+            'country' => $validated['country'] ?? null,
+            'experience' => $validated['experience'] ?? null,
+            'skill_ids' => $validated['skill_ids'] ?? [],
+            'languages' => $validated['languages'] ?? null,
+            'status' => $validated['status'] ?? null,
+        ];
+
+        ExportCandidatesJob::dispatch($filters);
 
         return redirect()
-            ->route('candidates.index')
+            ->route('candidates.export', $filters)
             ->with(
                 'success',
                 'Export request has been added to the queue.'
-            );
+            )
+            ->with('export_queued', true);
+    }
+
+    private function buildExportQuery(array $filters)
+    {
+        $query = Candidate::query();
+
+        if (!empty($filters['country'])) {
+            $query->where('current_country', $filters['country']);
+        }
+
+        if (!empty($filters['experience'])) {
+            $query->where('experience_years', '>=', (int) $filters['experience']);
+        }
+
+        if (!empty($filters['languages'])) {
+            $query->where('languages', 'like', '%' . $filters['languages'] . '%');
+        }
+
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+
+        if (!empty($filters['skill_ids'])) {
+            $skillIds = array_map('intval', $filters['skill_ids']);
+
+            $query->whereHas('skills', function ($skillQuery) use ($skillIds) {
+                $skillQuery->whereIn('skills.id', $skillIds);
+            });
+        }
+
+        return $query;
     }
     public function import(Request $request)
 {

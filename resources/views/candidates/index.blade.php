@@ -254,13 +254,10 @@
 
                                 <td>
 
-                                    @if ($candidate->avatar_url)
-                                        <img src="{{ Storage::url($candidate->avatar_url) }}"
-                                            alt="{{ $candidate->full_name }}" width="60" height="60"
-                                            class="rounded-circle" style="object-fit: cover;">
-                                    @else
-                                        <span class="badge bg-secondary">No Avatar</span>
-                                    @endif
+                                    @include('candidates.partials.avatar', [
+                                        'candidate' => $candidate,
+                                        'size' => 60,
+                                    ])
 
                                 </td>
 

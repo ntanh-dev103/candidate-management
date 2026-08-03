@@ -176,26 +176,28 @@
 
                 <div class="mt-3 d-flex align-items-center gap-3 flex-wrap">
 
-                    <img id="avatarPreview"
-                        src="{{ old('avatar_base64')
-                            ? old('avatar_base64')
-                            : (!empty($candidate->avatar_url)
-                                ? Storage::url($candidate->avatar_url)
-                                : '') }}"
-                        alt="Avatar preview"
-                        style="
-                            width: 96px;
-                            height: 96px;
-                            object-fit: cover;
-                            border-radius: 50%;
-                            border: 1px solid #ddd;
-                            {{ old('avatar_base64') || !empty($candidate->avatar_url) ? '' : 'display: none;' }}
-                        ">
+                    @if (old('avatar_base64'))
+                        <img id="avatarPreview"
+                            src="{{ old('avatar_base64') }}"
+                            alt="Avatar preview"
+                            style="
+                                width: 96px;
+                                height: 96px;
+                                object-fit: cover;
+                                border-radius: 50%;
+                                border: 1px solid #ddd;
+                            ">
+                    @else
+                        @include('candidates.partials.avatar', [
+                            'candidate' => $candidate,
+                            'size' => 96,
+                        ])
+                    @endif
 
                     <small class="text-muted" id="avatarHint">
                         {{ !empty($candidate->avatar_url)
                             ? 'Dang hien thi avatar hien tai. Chon anh moi de crop va thay the.'
-                            : 'Chua co avatar.' }}
+                            : 'Chua co avatar. He thong se hien thi avatar thay the theo ten.' }}
                     </small>
 
                 </div>

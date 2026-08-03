@@ -17,16 +17,19 @@ class ExportCandidatesJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    public function __construct()
+    public array $filters;
+
+    public function __construct(array $filters = [])
     {
+        $this->filters = $filters;
     }
 
-    public function handle()
-{
-    Excel::store(
-        new CandidateExport(),
-        'exports/candidates.xlsx',
-        'public'
-    );
-}
+    public function handle(): void
+    {
+        Excel::store(
+            new CandidateExport($this->filters),
+            'exports/candidates.xlsx',
+            'public'
+        );
+    }
 }

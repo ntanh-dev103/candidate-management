@@ -17,24 +17,10 @@
                 {{-- ================= LEFT: AVATAR ================= --}}
                 <div class="col-md-3 text-center">
 
-                    @if ($candidate->avatar_url)
-                        <img
-                            src="{{ asset('storage/' . $candidate->avatar_url) }}"
-                            alt="{{ $candidate->full_name }}"
-                            class="rounded-circle shadow border"
-                            width="180"
-                            height="180"
-                            style="object-fit: cover;"
-                        >
-                    @else
-                        <div
-                            class="border rounded-circle d-inline-flex
-                                   align-items-center justify-content-center bg-light"
-                            style="width:180px;height:180px;"
-                        >
-                            <span class="text-muted">No Avatar</span>
-                        </div>
-                    @endif
+                    @include('candidates.partials.avatar', [
+                        'candidate' => $candidate,
+                        'size' => 180,
+                    ])
 
                     {{-- Candidate Name --}}
                     <h4 class="mt-3">
@@ -450,4 +436,4 @@
     </div>
 
 </div>
-@endsection 
+@endsection
