@@ -110,34 +110,42 @@
                         Export file
                     </div>
 
-                    <div class="card-body">
+                    <div class="card-body" id="exportStatusCard"
+                        data-status-url="{{ route('candidates.export.status') }}"
+                        data-has-pending="{{ $exportQueued ? '1' : '0' }}"
+                        data-initial-ready="{{ $exportFileExists ? '1' : '0' }}"
+                        data-initial-file-url="{{ $exportFileUrl ?? '' }}">
                         @if ($exportQueued)
-                            <div class="alert alert-info">
-                                Export đã được đưa vào queue. Hãy chờ worker xử lý.
+                            <div id="exportStatusMessage" class="alert alert-info">
+                                Export đã được đưa vào queue. Hệ thống đang tạo file.
                             </div>
                             <div class="progress mb-2" style="height: 12px;">
                                 <div id="exportProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success"
-                                    role="progressbar" style="width: 12%;" aria-valuenow="12" aria-valuemin="0" aria-valuemax="100">
-                                    12%
+                                    role="progressbar" style="width: 10%;" aria-valuenow="10" aria-valuemin="0" aria-valuemax="100">
+                                    10%
                                 </div>
                             </div>
                         @endif
 
-                        @if ($exportFileExists)
+                        <div id="exportReadyBlock" @style(['display: none;' => ! $exportFileExists])>
                             <div class="alert alert-success mb-3">
-                                File đã sẵn sàng để tải xuống.
+                                File export mới đã sẵn sàng để tải xuống.
                             </div>
-                            <a href="{{ $exportFileUrl }}" class="btn btn-primary w-100" download>
-                                Download latest export
+                            <a id="exportDownloadLink" href="{{ $exportFileUrl ?? '#' }}" class="btn btn-primary w-100" download>
+                                Download current export
                             </a>
-                            <small class="text-muted d-block mt-2">
-                                Updated: {{ \Carbon\Carbon::createFromTimestamp($exportFileUpdatedAt)->diffForHumans() }}
+                            <small id="exportUpdatedAt" class="text-muted d-block mt-2">
+                                @if ($exportFileUpdatedAt)
+                                    Updated: {{ \Carbon\Carbon::createFromTimestamp($exportFileUpdatedAt)->diffForHumans() }}
+                                @endif
                             </small>
-                        @else
+                        </div>
+
+                        <div id="exportIdleBlock" @style(['display: none;' => $exportFileExists || $exportQueued])>
                             <div class="text-muted">
-                                Chưa có file export sẵn sàng.
+                                Chưa có file export mới sẵn sàng. Hãy lọc rồi queue export.
                             </div>
-                        @endif
+                        </div>
                     </div>
                 </div>
             </div>
@@ -221,22 +229,98 @@
             @push('scripts')
                 <script>
                     document.addEventListener('DOMContentLoaded', function() {
+                        const statusCard = document.getElementById('exportStatusCard');
                         const progressBar = document.getElementById('exportProgressBar');
-                        if (!progressBar) {
+                        const statusMessage = document.getElementById('exportStatusMessage');
+                        const readyBlock = document.getElementById('exportReadyBlock');
+                        const idleBlock = document.getElementById('exportIdleBlock');
+                        const downloadLink = document.getElementById('exportDownloadLink');
+                        const updatedAt = document.getElementById('exportUpdatedAt');
+
+                        if (!statusCard || !progressBar) {
                             return;
                         }
 
-                        let progress = 12;
-                        const timer = setInterval(() => {
-                            progress = Math.min(progress + Math.floor(Math.random() * 8) + 3, 92);
-                            progressBar.style.width = progress + '%';
-                            progressBar.setAttribute('aria-valuenow', progress.toString());
-                            progressBar.textContent = progress + '%';
+                        const statusUrl = statusCard.dataset.statusUrl;
+                        let polling = true;
 
-                            if (progress >= 92) {
-                                clearInterval(timer);
+                        const setProgress = function(progress) {
+                            progressBar.style.width = progress + '%';
+                            progressBar.setAttribute('aria-valuenow', String(progress));
+                            progressBar.textContent = progress + '%';
+                        };
+
+                        const showReadyState = function(fileUrl, timestampText) {
+                            setProgress(100);
+                            progressBar.classList.remove('progress-bar-animated');
+                            progressBar.classList.remove('progress-bar-striped');
+                            progressBar.classList.add('bg-primary');
+
+                            if (statusMessage) {
+                                statusMessage.className = 'alert alert-success';
+                                statusMessage.textContent = 'File export đã sẵn sàng để tải xuống.';
                             }
-                        }, 450);
+
+                            if (readyBlock) {
+                                readyBlock.style.display = 'block';
+                            }
+
+                            if (idleBlock) {
+                                idleBlock.style.display = 'none';
+                            }
+
+                            if (downloadLink && fileUrl) {
+                                downloadLink.href = fileUrl;
+                            }
+
+                            if (updatedAt && timestampText) {
+                                updatedAt.textContent = timestampText;
+                            }
+                        };
+
+                        const pollStatus = function() {
+                            if (!polling || !statusUrl) {
+                                return;
+                            }
+
+                            fetch(statusUrl, {
+                                headers: {
+                                    'X-Requested-With': 'XMLHttpRequest',
+                                    'Accept': 'application/json'
+                                },
+                                credentials: 'same-origin'
+                            })
+                                .then((response) => response.json())
+                                .then((data) => {
+                                    if (data.progress) {
+                                        setProgress(data.progress);
+                                    }
+
+                                    if (data.ready) {
+                                        polling = false;
+                                        showReadyState(data.file_url, data.updated_at ? 'Updated: just now' : '');
+                                        return;
+                                    }
+
+                                    if (data.status === 'processing' && statusMessage) {
+                                        statusMessage.className = 'alert alert-warning';
+                                        statusMessage.textContent = 'Export đang được xử lý...';
+                                    }
+                                })
+                                .catch(() => {
+                                    // Keep polling quietly; the next request may succeed.
+                                });
+                        };
+
+                        pollStatus();
+                        const interval = setInterval(() => {
+                            if (!polling) {
+                                clearInterval(interval);
+                                return;
+                            }
+
+                            pollStatus();
+                        }, 2000);
                     });
                 </script>
             @endpush
