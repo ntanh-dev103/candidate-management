@@ -380,8 +380,16 @@ class CandidateController extends Controller
             'status' => $request->query('status'),
         ];
 
-        $exportFilePath = 'exports/candidates.xlsx';
+        $pendingExportFilePath = $request->session()->get('pending_export_file_path');
         $disk = Storage::disk('public');
+   
+        $exportFileUrl = null;
+        $exportFileUpdatedAt = null;
+
+        if ($pendingExportFilePath && $disk->exists($pendingExportFilePath)) {
+            $exportFileUrl = asset('storage/' . $pendingExportFilePath);
+            $exportFileUpdatedAt = $disk->lastModified($pendingExportFilePath);
+        }
 
         return view('candidates.export', [
             'skills' => Skill::orderBy('name')->get(),
@@ -391,13 +399,10 @@ class CandidateController extends Controller
                 ->latest()
                 ->paginate(10)
                 ->appends($request->query()),
-            'exportFileExists' => $disk->exists($exportFilePath),
-            'exportFileUrl' => $disk->exists($exportFilePath)
-                ? asset('storage/' . $exportFilePath)
-                : null,
-            'exportFileUpdatedAt' => $disk->exists($exportFilePath)
-                ? $disk->lastModified($exportFilePath)
-                : null,
+            'pendingExportFilePath' => $pendingExportFilePath,
+            'exportFileExists' => (bool) $exportFileUrl,
+            'exportFileUrl' => $exportFileUrl,
+            'exportFileUpdatedAt' => $exportFileUpdatedAt,
             'exportQueued' => (bool) $request->session()->get('export_queued'),
         ]);
     }
@@ -421,15 +426,68 @@ class CandidateController extends Controller
             'status' => $validated['status'] ?? null,
         ];
 
-        ExportCandidatesJob::dispatch($filters);
+        $exportFilePath = 'exports/candidates/' . now()->format('Ymd_His') . '_' . substr(md5(json_encode($filters)), 0, 12) . '.xlsx';
+        $exportStatusKey = 'candidate_export_status:' . md5($exportFilePath);
+
+        Cache::put($exportStatusKey, [
+            'status' => 'queued',
+            'progress' => 10,
+            'file_path' => $exportFilePath,
+            'updated_at' => now()->toDateTimeString(),
+        ], now()->addHours(6));
+
+        ExportCandidatesJob::dispatch($filters, $exportFilePath, $exportStatusKey);
+
+        $request->session()->put('pending_export_file_path', $exportFilePath);
+        $request->session()->put('pending_export_status_key', $exportStatusKey);
+        $request->session()->put('export_queued', true);
 
         return redirect()
             ->route('candidates.export', $filters)
             ->with(
                 'success',
                 'Export request has been added to the queue.'
-            )
-            ->with('export_queued', true);
+            );
+    }
+
+    public function exportStatus(Request $request): JsonResponse
+    {
+        $exportStatusKey = $request->session()->get('pending_export_status_key');
+        $pendingExportFilePath = $request->session()->get('pending_export_file_path');
+
+        if (! $exportStatusKey || ! $pendingExportFilePath) {
+            return response()->json([
+                'status' => 'idle',
+                'progress' => 0,
+                'ready' => false,
+            ]);
+        }
+
+        $status = Cache::get($exportStatusKey, [
+            'status' => 'queued',
+            'progress' => 10,
+            'file_path' => $pendingExportFilePath,
+        ]);
+
+        $disk = Storage::disk('public');
+        $fileExists = $disk->exists($pendingExportFilePath);
+
+        if ($fileExists) {
+            $status['status'] = 'ready';
+            $status['progress'] = 100;
+            $status['file_url'] = asset('storage/' . $pendingExportFilePath);
+            $status['updated_at'] = now()->toDateTimeString();
+        } elseif (($status['status'] ?? null) === 'queued') {
+            $status['progress'] = 10;
+        }
+
+        return response()->json([
+            'status' => $status['status'] ?? 'queued',
+            'progress' => $status['progress'] ?? 10,
+            'ready' => ($status['status'] ?? null) === 'ready',
+            'file_url' => $status['file_url'] ?? null,
+            'updated_at' => $status['updated_at'] ?? null,
+        ]);
     }
 
     private function buildExportQuery(array $filters)

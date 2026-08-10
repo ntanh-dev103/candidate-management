@@ -84,6 +84,11 @@ Route::prefix('candidates')
             '/export',
             [CandidateController::class, 'exportStore']
         )->name('export.store');
+
+        Route::get(
+            '/export/status',
+            [CandidateController::class, 'exportStatus']
+        )->name('export.status');
     });
 
 
